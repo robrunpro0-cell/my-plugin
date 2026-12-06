@@ -49,6 +49,15 @@ public final class EventManager implements Listener, CommandExecutor, TabComplet
         return blood;
     }
 
+    /** Colour-coded name of what is running right now, or null. */
+    String activeLabel() {
+        if (blood) return "&4Blood Moon";
+        if (xp && coins) return "&bDouble XP &7+ &6Coins";
+        if (xp) return "&bDouble XP";
+        if (coins) return "&6Double Coins";
+        return null;
+    }
+
     private void randomEvent() {
         if (Bukkit.getOnlinePlayers().isEmpty()) return;
         start(IDS.get(ThreadLocalRandom.current().nextInt(IDS.size())));

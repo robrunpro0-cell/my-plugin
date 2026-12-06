@@ -28,7 +28,12 @@ import java.util.UUID;
 
 public final class RankManager implements Listener, CommandExecutor {
 
-    record Rank(String key, String display, int minutes, NamedTextColor color) {}
+    record Rank(String key, String display, int minutes, NamedTextColor color, int weight, String icon) {
+        /** Icon + name, e.g. "★ Owner". */
+        String label() {
+            return icon.isEmpty() ? display : icon + " " + display;
+        }
+    }
 
     private final SmpPlugin plugin;
     private final File file;
@@ -54,18 +59,22 @@ public final class RankManager implements Listener, CommandExecutor {
             for (String k : l.getKeys(false)) {
                 ConfigurationSection s = l.getConfigurationSection(k);
                 if (s == null) continue;
-                ladder.add(new Rank(k, s.getString("display", k), s.getInt("minutes"), color(s.getString("color", "white"))));
+                ladder.add(new Rank(k, s.getString("display", k), s.getInt("minutes"),
+                        color(s.getString("color", "white")),
+                        s.getInt("weight", s.getInt("minutes")), s.getString("icon", "")));
             }
         }
         ladder.sort(Comparator.comparingInt(Rank::minutes));
-        if (ladder.isEmpty()) ladder.add(new Rank("member", "Member", 0, NamedTextColor.GRAY));
+        if (ladder.isEmpty()) ladder.add(new Rank("member", "Member", 0, NamedTextColor.GRAY, 0, ""));
 
         ConfigurationSection sp = plugin.getConfig().getConfigurationSection("special");
         if (sp != null) {
             for (String k : sp.getKeys(false)) {
                 ConfigurationSection s = sp.getConfigurationSection(k);
                 if (s == null) continue;
-                special.put(k, new Rank(k, s.getString("display", k), 0, color(s.getString("color", "white"))));
+                special.put(k, new Rank(k, s.getString("display", k), 0,
+                        color(s.getString("color", "white")),
+                        s.getInt("weight", 100000 + special.size()), s.getString("icon", "")));
             }
         }
     }
@@ -94,8 +103,17 @@ public final class RankManager implements Listener, CommandExecutor {
 
     void apply(Player p) {
         Rank r = rankFor(p.getUniqueId());
-        p.playerListName(Component.text("[" + r.display() + "] ", r.color())
-                .append(Component.text(p.getName(), NamedTextColor.WHITE)));
+        int ping = p.getPing();
+        p.playerListName(Component.text(r.label() + " ", r.color())
+                .append(Component.text("» ", NamedTextColor.DARK_GRAY))
+                .append(Component.text(p.getName(), NamedTextColor.WHITE))
+                .append(Component.text("  " + ping + "ms", pingColor(ping))));
+    }
+
+    private static NamedTextColor pingColor(int ping) {
+        if (ping < 80) return NamedTextColor.GREEN;
+        if (ping < 160) return NamedTextColor.YELLOW;
+        return NamedTextColor.RED;
     }
 
     private void tick() {
@@ -145,7 +163,7 @@ public final class RankManager implements Listener, CommandExecutor {
     public void onChat(AsyncChatEvent e) {
         Rank r = rankFor(e.getPlayer().getUniqueId());
         e.renderer((source, displayName, message, viewer) ->
-                Component.text("[" + r.display() + "] ", r.color())
+                Component.text(r.label() + " ", r.color())
                         .append(displayName.color(NamedTextColor.WHITE))
                         .append(Component.text(" » ", NamedTextColor.DARK_GRAY))
                         .append(message.color(NamedTextColor.GRAY)));

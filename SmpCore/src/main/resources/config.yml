@@ -1,10 +1,15 @@
-# Shown as the title when players join. Supports & colour codes.
+# Shown on the hologram, scoreboard, tab list and join title. Supports & colour codes.
 server-name: "&6&lMy SMP"
 max-homes: 3
 
 lobby:
-  auto-build: true      # builds the lobby at world spawn the first time the server starts
-  protect-radius: 24    # blocks around the lobby where only admins can build or break
+  auto-build: true      # builds the spawn city at world spawn the first time the server starts
+  protect-radius: 56    # blocks around the spawn city where only admins can build or break
+  skins:                # player names whose skins the four lobby NPCs wear (needs an online-mode server)
+    guide: Notch
+    shop: jeb_
+    rtp: Dinnerbone
+    daily: Grumm
 
 economy:
   start-coins: 100
@@ -19,16 +24,17 @@ events:
   interval-minutes: 45  # a random event (Double XP / Double Coins / Blood Moon) every so often
 
 # Ranks earned automatically by playtime (minutes).
+# weight = tab-list order (higher is listed first), icon = symbol shown before the rank name.
 ladder:
-  newbie:   { display: Newbie,   minutes: 0,    color: gray }
-  explorer: { display: Explorer, minutes: 60,   color: green }
-  survivor: { display: Survivor, minutes: 300,  color: aqua }
-  veteran:  { display: Veteran,  minutes: 1200, color: gold }
-  legend:   { display: Legend,   minutes: 6000, color: light_purple }
+  newbie:   { display: Newbie,   minutes: 0,    color: gray,         weight: 10, icon: "☆" }
+  explorer: { display: Explorer, minutes: 60,   color: green,        weight: 20, icon: "✦" }
+  survivor: { display: Survivor, minutes: 300,  color: aqua,         weight: 30, icon: "❖" }
+  veteran:  { display: Veteran,  minutes: 1200, color: gold,         weight: 40, icon: "⚔" }
+  legend:   { display: Legend,   minutes: 6000, color: light_purple, weight: 50, icon: "★" }
 
-# Ranks you give manually with /rank set <player> <key>
+# Ranks you give manually with /rank set <player> <key>. They always sort above the ladder.
 special:
-  helper: { display: Helper, color: yellow }
-  mod:    { display: Mod,    color: blue }
-  admin:  { display: Admin,  color: red }
-  owner:  { display: Owner,  color: dark_red }
+  helper: { display: Helper, color: yellow,   weight: 100, icon: "♥" }
+  mod:    { display: Mod,    color: blue,     weight: 110, icon: "✧" }
+  admin:  { display: Admin,  color: red,      weight: 120, icon: "✪" }
+  owner:  { display: Owner,  color: dark_red, weight: 130, icon: "♛" }

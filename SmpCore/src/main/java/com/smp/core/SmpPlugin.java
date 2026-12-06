@@ -22,9 +22,9 @@ public final class SmpPlugin extends JavaPlugin {
         npcs = new NpcManager(this);
         homes = new HomeManager(this);
         lobby = new LobbyManager(this, npcs);
-        hud = new HudManager(this, ranks);
         events = new EventManager(this);
         economy = new EconomyManager(this, events);
+        hud = new HudManager(this, ranks, economy, events);
         shop = new ShopManager(this, economy);
         rtp = new RtpManager(this);
         getLogger().info("SmpCore enabled.");
