@@ -1,0 +1,34 @@
+# Shown as the title when players join. Supports & colour codes.
+server-name: "&6&lMy SMP"
+max-homes: 3
+
+lobby:
+  auto-build: true      # builds the lobby at world spawn the first time the server starts
+  protect-radius: 24    # blocks around the lobby where only admins can build or break
+
+economy:
+  start-coins: 100
+  daily-coins: 100      # base daily reward; +20 per streak day (max 7)
+  kill-coins: 2         # coins per monster kill
+
+rtp:
+  radius: 3000
+  cooldown-minutes: 5
+
+events:
+  interval-minutes: 45  # a random event (Double XP / Double Coins / Blood Moon) every so often
+
+# Ranks earned automatically by playtime (minutes).
+ladder:
+  newbie:   { display: Newbie,   minutes: 0,    color: gray }
+  explorer: { display: Explorer, minutes: 60,   color: green }
+  survivor: { display: Survivor, minutes: 300,  color: aqua }
+  veteran:  { display: Veteran,  minutes: 1200, color: gold }
+  legend:   { display: Legend,   minutes: 6000, color: light_purple }
+
+# Ranks you give manually with /rank set <player> <key>
+special:
+  helper: { display: Helper, color: yellow }
+  mod:    { display: Mod,    color: blue }
+  admin:  { display: Admin,  color: red }
+  owner:  { display: Owner,  color: dark_red }

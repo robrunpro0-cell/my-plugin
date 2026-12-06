@@ -1,0 +1,56 @@
+name: SmpCore
+version: 1.1.0
+main: com.smp.core.SmpPlugin
+api-version: '1.21.11'
+description: Survival SMP core - ranks, talking NPCs, homes, welcome.
+commands:
+  npc:
+    description: Manage talking NPCs
+    usage: /npc <create|say|clear|rename|job|move|remove|list>
+    permission: smp.admin
+  rank:
+    description: Manage ranks
+    usage: /rank <list|set|clear>
+  playtime:
+    description: Show your playtime and rank
+  sethome:
+    description: Set a home
+  home:
+    description: Teleport to a home
+  delhome:
+    description: Delete a home
+  homes:
+    description: List your homes
+  lobby:
+    description: Build or set the spawn lobby
+    usage: /lobby <build|set>
+    permission: smp.admin
+  spawn:
+    description: Teleport to the spawn lobby
+    aliases: [hub]
+  coins:
+    description: Show your coins
+    aliases: [bal, balance]
+    usage: /coins [player]
+  pay:
+    description: Send coins to a player
+    usage: /pay <player> <amount>
+  givecoins:
+    description: Give coins to a player
+    usage: /givecoins <player> <amount>
+    permission: smp.admin
+  daily:
+    description: Claim your daily reward
+  shop:
+    description: Open the coin shop
+  rtp:
+    description: Teleport to a random safe spot
+    aliases: [wild]
+  event:
+    description: Start a server event
+    usage: /event <xp|coins|bloodmoon>
+    permission: smp.admin
+permissions:
+  smp.admin:
+    description: Admin commands
+    default: op
