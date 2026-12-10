@@ -19,11 +19,13 @@ import java.util.Set;
 public final class HomeManager implements CommandExecutor {
 
     private final SmpPlugin plugin;
+    private final RankManager ranks;
     private final File file;
     private final YamlConfiguration data;
 
-    HomeManager(SmpPlugin plugin) {
+    HomeManager(SmpPlugin plugin, RankManager ranks) {
         this.plugin = plugin;
+        this.ranks = ranks;
         this.file = new File(plugin.getDataFolder(), "homes.yml");
         this.data = YamlConfiguration.loadConfiguration(file);
         for (String c : new String[]{"sethome", "home", "delhome", "homes"})
@@ -52,7 +54,7 @@ public final class HomeManager implements CommandExecutor {
 
         switch (cmd.getName().toLowerCase()) {
             case "sethome" -> {
-                int max = plugin.getConfig().getInt("max-homes", 3);
+                int max = ranks.rankFor(p.getUniqueId()).homes();
                 if (!names.contains(name) && names.size() >= max) {
                     msg(p, "You can only have " + max + " homes. Use /delhome <name> first.", NamedTextColor.RED);
                     return true;

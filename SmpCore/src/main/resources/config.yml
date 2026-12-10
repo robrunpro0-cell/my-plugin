@@ -1,40 +1,60 @@
 # Shown on the hologram, scoreboard, tab list and join title. Supports & colour codes.
-server-name: "&6&lMy SMP"
-max-homes: 3
+server-name: "&6&lOxen&e&lSmp"
+server-ip: ""            # optional, e.g. play.example.net - shown on the scoreboard and tab footer
+max-homes: 3             # fallback only; each rank sets its own number of homes below
 
 lobby:
-  auto-build: true      # builds the spawn city at world spawn the first time the server starts
-  protect-radius: 56    # blocks around the spawn city where only admins can build or break
-  skins:                # player names whose skins the four lobby NPCs wear (needs an online-mode server)
+  auto-build: true       # builds the spawn city at world spawn on first start (and upgrades older versions)
+  protect-radius: 90     # blocks around the city where only admins can build or break
+  skins:                 # player names whose skins the lobby NPCs wear (needs an online-mode server)
     guide: Notch
     shop: jeb_
     rtp: Dinnerbone
     daily: Grumm
+    ranks: ""            # leave empty for the default look, or put any Minecraft username
+    top: ""
+    stats: ""
+    homes: ""
 
 economy:
   start-coins: 100
-  daily-coins: 100      # base daily reward; +20 per streak day (max 7)
-  kill-coins: 2         # coins per monster kill
+  daily-coins: 100       # base daily reward; +20 per streak day (max 7) + your rank's daily bonus
+  kill-coins: 2          # base coins per monster kill, multiplied by your rank's multiplier
 
 rtp:
   radius: 3000
   cooldown-minutes: 5
 
 events:
-  interval-minutes: 45  # a random event (Double XP / Double Coins / Blood Moon) every so often
+  interval-minutes: 45   # a random event (Double XP / Double Coins / Blood Moon) every so often
 
-# Ranks earned automatically by playtime (minutes).
-# weight = tab-list order (higher is listed first), icon = symbol shown before the rank name.
+# ------------------------------------------------------------------ ranks
+# Playtime ranks are earned automatically (minutes of playtime).
+#   weight       tab-list order (higher is listed first)
+#   icon         symbol shown before the rank name
+#   homes        how many /sethome homes this rank may have
+#   multiplier   multiplies coins earned from monster kills
+#   daily-bonus  extra coins on /daily
+#   reward       one-time coins paid when the rank is reached
 ladder:
-  newbie:   { display: Newbie,   minutes: 0,    color: gray,         weight: 10, icon: "☆" }
-  explorer: { display: Explorer, minutes: 60,   color: green,        weight: 20, icon: "✦" }
-  survivor: { display: Survivor, minutes: 300,  color: aqua,         weight: 30, icon: "❖" }
-  veteran:  { display: Veteran,  minutes: 1200, color: gold,         weight: 40, icon: "⚔" }
-  legend:   { display: Legend,   minutes: 6000, color: light_purple, weight: 50, icon: "★" }
+  newbie:     { display: Newbie,     minutes: 0,     color: gray,         weight: 10, icon: "☆", homes: 2,  multiplier: 1.0, daily-bonus: 0,   reward: 0 }
+  rookie:     { display: Rookie,     minutes: 60,    color: white,        weight: 20, icon: "✧", homes: 3,  multiplier: 1.0, daily-bonus: 10,  reward: 25 }
+  explorer:   { display: Explorer,   minutes: 180,   color: green,        weight: 30, icon: "✦", homes: 3,  multiplier: 1.1, daily-bonus: 20,  reward: 50 }
+  adventurer: { display: Adventurer, minutes: 480,   color: dark_green,   weight: 40, icon: "❖", homes: 4,  multiplier: 1.2, daily-bonus: 30,  reward: 100 }
+  survivor:   { display: Survivor,   minutes: 900,   color: aqua,         weight: 50, icon: "♦", homes: 4,  multiplier: 1.3, daily-bonus: 40,  reward: 150 }
+  warrior:    { display: Warrior,    minutes: 1500,  color: dark_aqua,    weight: 60, icon: "⚔", homes: 5,  multiplier: 1.4, daily-bonus: 60,  reward: 250 }
+  veteran:    { display: Veteran,    minutes: 2400,  color: gold,         weight: 70, icon: "✪", homes: 6,  multiplier: 1.5, daily-bonus: 80,  reward: 400 }
+  champion:   { display: Champion,   minutes: 3600,  color: yellow,       weight: 80, icon: "★", homes: 7,  multiplier: 1.7, daily-bonus: 100, reward: 600 }
+  elite:      { display: Elite,      minutes: 6000,  color: light_purple, weight: 90, icon: "✿", homes: 8,  multiplier: 1.9, daily-bonus: 150, reward: 1000 }
+  legend:     { display: Legend,     minutes: 12000, color: dark_purple,  weight: 95, icon: "☀", homes: 10, multiplier: 2.0, daily-bonus: 200, reward: 2000 }
 
 # Ranks you give manually with /rank set <player> <key>. They always sort above the ladder.
 special:
-  helper: { display: Helper, color: yellow,   weight: 100, icon: "♥" }
-  mod:    { display: Mod,    color: blue,     weight: 110, icon: "✧" }
-  admin:  { display: Admin,  color: red,      weight: 120, icon: "✪" }
-  owner:  { display: Owner,  color: dark_red, weight: 130, icon: "♛" }
+  vip:      { display: VIP,      color: green,     weight: 100, icon: "♥", homes: 12, multiplier: 2.0, daily-bonus: 100 }
+  mvp:      { display: MVP,      color: aqua,      weight: 102, icon: "✔", homes: 14, multiplier: 2.0, daily-bonus: 150 }
+  youtuber: { display: YouTuber, color: red,       weight: 105, icon: "▶", homes: 15, multiplier: 2.0, daily-bonus: 150 }
+  builder:  { display: Builder,  color: dark_green, weight: 108, icon: "▲", homes: 20, multiplier: 2.0, daily-bonus: 100 }
+  helper:   { display: Helper,   color: blue,      weight: 120, icon: "♥", homes: 30, multiplier: 2.0, daily-bonus: 200 }
+  mod:      { display: Mod,      color: dark_blue, weight: 130, icon: "✧", homes: 40, multiplier: 2.0, daily-bonus: 200 }
+  admin:    { display: Admin,    color: red,       weight: 140, icon: "✪", homes: 50, multiplier: 2.0, daily-bonus: 300 }
+  owner:    { display: Owner,    color: dark_red,  weight: 150, icon: "♛", homes: 99, multiplier: 2.0, daily-bonus: 500 }

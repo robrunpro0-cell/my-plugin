@@ -16,6 +16,7 @@ import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Leaves;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -46,22 +47,25 @@ import org.joml.Vector3f;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /**
- * The spawn city: an 81-block-wide circular plaza with a beacon spire, a floating ring,
- * a water moat with bridges, a flower garden, eight towers, four fountains, four gates,
- * lamp posts, launch pads and four player-skin NPC stations (guide, shop, wilderness, daily).
- * It is built over a few ticks so the server does not freeze.
+ * The spawn city: a 129-block-wide circular city with a beacon spire and floating ring of light,
+ * a glowing water moat with bridges, a huge cherry-blossom meadow, 16 towers, 8 fountains,
+ * 8 gates, lamp posts, launch pads, four leaderboard podiums and eight player-skin NPC stations.
+ * It is built over a few seconds in small steps so the server never freezes.
  */
 public final class LobbyManager implements Listener, CommandExecutor {
 
-    private static final int R = 40;          // platform radius
-    private static final int CLEAR_H = 28;    // how far above the floor is cleared
+    private static final int VERSION = 4;     // bump to make existing servers rebuild automatically
+    private static final int R = 64;          // city radius
+    private static final int CLEAR_H = 40;    // how far above the floor is cleared
     private static final int[] SPOKES = {0, 45, 90, 135, 180, 225, 270, 315};
     private static final LegacyComponentSerializer AMP = LegacyComponentSerializer.legacyAmpersand();
     private static final Material[] FLOWERS = {
@@ -70,19 +74,21 @@ public final class LobbyManager implements Listener, CommandExecutor {
 
     private final SmpPlugin plugin;
     private final NpcManager npcs;
+    private final LeaderboardManager boards;
     private final File file;
     private final YamlConfiguration data;
     private final NamespacedKey holoKey;
     private final Map<UUID, Long> padCooldown = new HashMap<>();
     private final Map<UUID, Long> noFall = new HashMap<>();
-    private Location center; // middle of the plaza (the beacon column)
+    private Location center; // middle of the city (the beacon column)
     private Location spawn;  // where players arrive
     private boolean building;
     private int tickCount;
 
-    LobbyManager(SmpPlugin plugin, NpcManager npcs) {
+    LobbyManager(SmpPlugin plugin, NpcManager npcs, LeaderboardManager boards) {
         this.plugin = plugin;
         this.npcs = npcs;
+        this.boards = boards;
         this.file = new File(plugin.getDataFolder(), "lobby.yml");
         this.data = YamlConfiguration.loadConfiguration(file);
         this.holoKey = new NamespacedKey(plugin, "lobby_holo");
@@ -94,8 +100,16 @@ public final class LobbyManager implements Listener, CommandExecutor {
         plugin.getCommand("lobby").setExecutor(this);
         plugin.getCommand("spawn").setExecutor(this);
 
-        if (center == null && plugin.getConfig().getBoolean("lobby.auto-build", true)) {
+        boolean auto = plugin.getConfig().getBoolean("lobby.auto-build", true);
+        if (auto && center == null) {
             Bukkit.getScheduler().runTask(plugin, this::autoBuild);
+        } else if (auto && data.getInt("version", 0) < VERSION && center.getWorld() != null) {
+            // an older spawn exists: upgrade it in place
+            Location c = center.clone();
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                plugin.getLogger().info("Upgrading the spawn city to the newest version ...");
+                build(new Location(c.getWorld(), c.getBlockX(), c.getBlockY() - 1, c.getBlockZ()), null);
+            }, 60L);
         }
         Bukkit.getScheduler().runTaskTimer(plugin, this::ambient, 20L, 5L);
     }
@@ -135,14 +149,14 @@ public final class LobbyManager implements Listener, CommandExecutor {
             return Math.floorMod(seg, 2) == 0 ? Material.POLISHED_BLACKSTONE_BRICKS : Material.QUARTZ_BRICKS;
         }
         if (d <= 10.5) return Material.CHISELED_POLISHED_BLACKSTONE;
-        if (d > 39.5) return Material.GILDED_BLACKSTONE;                 // outer edge
-        if (d > 38.5) {                                                  // glowing rim
-            int seg = (int) Math.floor(Math.atan2(dz, dx) / (Math.PI / 32));
+        if (d > 62.5) return Material.GILDED_BLACKSTONE;                 // outer edge
+        if (d > 61.5) {                                                  // glowing rim
+            int seg = (int) Math.floor(Math.atan2(dz, dx) / (Math.PI / 48));
             return Math.floorMod(seg, 2) == 0 ? Material.SEA_LANTERN : Material.CHISELED_POLISHED_BLACKSTONE;
         }
-        if (d > 37.0) return Material.POLISHED_BLACKSTONE_BRICKS;
+        if (d > 59.0) return Material.POLISHED_BLACKSTONE_BRICKS;
         boolean path = onPath(dx, dz);
-        if (d > 33.0) return path ? Material.QUARTZ_BRICKS : Material.GRASS_BLOCK;      // garden
+        if (d > 33.0) return path ? Material.QUARTZ_BRICKS : Material.GRASS_BLOCK;      // meadow
         if (d > 30.0) return path ? Material.QUARTZ_BRICKS : Material.WATER;            // moat + bridges
         if (d > 22.5 && d <= 24.5) return path ? Material.QUARTZ_BRICKS : Material.DARK_PRISMARINE;
         if (path) return Material.QUARTZ_BRICKS;
@@ -169,17 +183,50 @@ public final class LobbyManager implements Listener, CommandExecutor {
         build(new Location(w, x, y, z), null);
     }
 
-    /** Builds the lobby with its floor at base's block position, over several ticks. */
+    /** Builds the city with its floor at base's block position. Loads the terrain first, then builds in small steps. */
     void build(Location base, Player notify) {
         if (building) {
-            if (notify != null) Msg.send(notify, "&cThe lobby is already being built.");
+            if (notify != null) Msg.send(notify, "&cThe spawn city is already being built.");
             return;
         }
         building = true;
         final World w = base.getWorld();
         final int cx = base.getBlockX(), cz = base.getBlockZ(), fy = base.getBlockY();
+
+        // keep every chunk of the city loaded until we are done
+        final List<int[]> chunks = new ArrayList<>();
+        for (int x = (cx - R - 2) >> 4; x <= (cx + R + 2) >> 4; x++) {
+            for (int z = (cz - R - 2) >> 4; z <= (cz + R + 2) >> 4; z++) {
+                chunks.add(new int[]{x, z});
+                w.addPluginChunkTicket(x, z, plugin);
+            }
+        }
+        if (notify != null) Msg.send(notify, "&7Loading terrain (" + chunks.size() + " chunks)...");
+
+        @SuppressWarnings("unchecked")
+        CompletableFuture<?>[] futures = chunks.stream()
+                .map(c -> w.getChunkAtAsync(c[0], c[1]))
+                .toArray(CompletableFuture[]::new);
+        CompletableFuture.allOf(futures).whenComplete((ok, err) ->
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (err != null) {
+                        plugin.getLogger().severe("Could not load terrain for the spawn city: " + err);
+                        release(w, chunks);
+                        building = false;
+                        return;
+                    }
+                    startBuild(w, cx, cz, fy, chunks, notify);
+                }));
+    }
+
+    private void release(World w, List<int[]> chunks) {
+        for (int[] c : chunks) w.removePluginChunkTicket(c[0], c[1], plugin);
+    }
+
+    private void startBuild(World w, int cx, int cz, int fy, List<int[]> chunks, Player notify) {
         final Random rnd = new Random(cx * 31L + cz);
         final int[] row = {-R - 1};
+        if (notify != null) Msg.send(notify, "&eBuilding... this takes about half a minute.");
 
         new BukkitRunnable() {
             @Override
@@ -190,8 +237,9 @@ public final class LobbyManager implements Listener, CommandExecutor {
                     }
                     if (row[0] > R + 1) {
                         cancel();
-                        decorate(w, cx, cz, fy);
+                        decorate(w, cx, cz, fy, rnd);
                         finish(w, cx, cz, fy);
+                        release(w, chunks);
                         building = false;
                         plugin.getLogger().info("Spawn city built.");
                         if (notify != null && notify.isOnline()) {
@@ -201,8 +249,9 @@ public final class LobbyManager implements Listener, CommandExecutor {
                     }
                 } catch (Throwable t) {
                     cancel();
+                    release(w, chunks);
                     building = false;
-                    plugin.getLogger().severe("Lobby build failed: " + t);
+                    plugin.getLogger().severe("Spawn city build failed: " + t);
                     t.printStackTrace();
                 }
             }
@@ -236,7 +285,98 @@ public final class LobbyManager implements Listener, CommandExecutor {
         }
     }
 
-    private void decorate(World w, int cx, int cz, int fy) {
+    // ---- structure helpers
+
+    private static void tower(World w, int tx, int tz, int fy, int top) {
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oz = -1; oz <= 1; oz++) {
+                for (int y = fy + 1; y <= fy + 3; y++) set(w, tx + ox, y, tz + oz, Material.POLISHED_BLACKSTONE_BRICKS);
+                set(w, tx + ox, fy + top, tz + oz, Material.SMOOTH_QUARTZ);
+            }
+        }
+        for (int y = fy + 4; y < fy + top; y++) set(w, tx, y, tz, Material.QUARTZ_PILLAR);
+        set(w, tx, fy + top + 1, tz, Material.SEA_LANTERN);
+        for (int y = fy + top + 2; y <= fy + top + 4; y++) set(w, tx, y, tz, Material.END_ROD);
+    }
+
+    private static void gate(World w, int cx, int cz, int fy, int angle, double r, int half, int height) {
+        for (int side = -1; side <= 1; side += 2) {
+            int x = cx + sx(r, angle, side * (double) half), z = cz + sz(r, angle, side * (double) half);
+            for (int y = fy + 1; y <= fy + height; y++) set(w, x, y, z, Material.QUARTZ_PILLAR);
+        }
+        for (int off = -half; off <= half; off++) {
+            int x = cx + sx(r, angle, off), z = cz + sz(r, angle, off);
+            Material beam = Math.abs(off) == half ? Material.GOLD_BLOCK
+                    : off == 0 ? Material.SEA_LANTERN : Material.SMOOTH_QUARTZ;
+            set(w, x, fy + height + 1, z, beam);
+        }
+    }
+
+    private static void fountain(World w, int fx, int fz, int fy, int half) {
+        for (int ox = -half; ox <= half; ox++) {
+            for (int oz = -half; oz <= half; oz++) {
+                set(w, fx + ox, fy, fz + oz, Material.SMOOTH_QUARTZ);
+                boolean edge = Math.max(Math.abs(ox), Math.abs(oz)) == half;
+                set(w, fx + ox, fy + 1, fz + oz, edge ? Material.CHISELED_QUARTZ_BLOCK : Material.WATER);
+            }
+        }
+        set(w, fx, fy, fz, Material.SEA_LANTERN);
+    }
+
+    private static boolean near(int x, int z, int px, int pz, int r) {
+        int a = x - px, b = z - pz;
+        return a * a + b * b <= r * r;
+    }
+
+    private static boolean reserved(int dx, int dz) {
+        for (int k = 0; k < 4; k++) {
+            double a = 22.5 + 90 * k;   // leaderboard podiums
+            if (near(dx, dz, px(46, a), pz(46, a), 7)) return true;
+            double b = 67.5 + 90 * k;   // big fountains
+            if (near(dx, dz, px(45, b), pz(45, b), 8)) return true;
+        }
+        return false;
+    }
+
+    private static void tree(World w, int x, int y, int z, Random rnd) {
+        boolean cherry = rnd.nextInt(100) < 70;
+        Material log = cherry ? Material.CHERRY_LOG : Material.OAK_LOG;
+        Material leaf = cherry ? Material.CHERRY_LEAVES : Material.OAK_LEAVES;
+        int h = 4 + rnd.nextInt(3);
+        for (int i = 0; i < h; i++) set(w, x, y + i, z, log);
+        for (int oy = h - 2; oy <= h + 1; oy++) {
+            int r = oy <= h - 1 ? 3 : (oy == h ? 2 : 1);
+            for (int ox = -r; ox <= r; ox++) {
+                for (int oz = -r; oz <= r; oz++) {
+                    if (r > 1 && Math.abs(ox) == r && Math.abs(oz) == r && rnd.nextBoolean()) continue;
+                    Block b = w.getBlockAt(x + ox, y + oy, z + oz);
+                    if (!b.getType().isAir()) continue;
+                    Leaves data = (Leaves) leaf.createBlockData();
+                    data.setPersistent(true); // never decay
+                    b.setBlockData(data, false);
+                }
+            }
+        }
+    }
+
+    private void plantTrees(World w, int cx, int cz, int fy, Random rnd) {
+        for (int gx = -54; gx <= 54; gx += 6) {
+            for (int gz = -54; gz <= 54; gz += 6) {
+                int dx = gx + rnd.nextInt(5) - 2, dz = gz + rnd.nextInt(5) - 2;
+                double d = Math.sqrt(dx * dx + dz * dz);
+                if (d < 37 || d > 53) continue;
+                int ax = Math.abs(dx), az = Math.abs(dz);
+                if (ax <= 5 || az <= 5 || Math.abs(ax - az) <= 5) continue; // keep the paths clear
+                if (reserved(dx, dz) || rnd.nextInt(100) < 20) continue;
+                tree(w, cx + dx, fy + 1, cz + dz, rnd);
+            }
+        }
+    }
+
+    private void decorate(World w, int cx, int cz, int fy, Random rnd) {
+        // ---- cherry-blossom trees in the meadow (first, so structures overwrite any stray leaves)
+        plantTrees(w, cx, cz, fy, rnd);
+
         // ---- beacon spire
         set(w, cx, fy + 1, cz, Material.BEACON);
         set(w, cx, fy + 2, cz, Material.LIGHT_BLUE_STAINED_GLASS);
@@ -256,25 +396,15 @@ public final class LobbyManager implements Listener, CommandExecutor {
                     i % 3 == 0 ? Material.SEA_LANTERN : Material.END_ROD);
         }
 
-        // ---- eight tall towers in the garden
+        // ---- 8 inner towers (garden edge) and 8 big outer towers
         for (int k = 0; k < 8; k++) {
             double deg = 22.5 + 45 * k;
-            int tx = cx + px(35, deg), tz = cz + pz(35, deg);
-            for (int ox = -1; ox <= 1; ox++) {
-                for (int oz = -1; oz <= 1; oz++) {
-                    for (int y = fy + 1; y <= fy + 3; y++) {
-                        set(w, tx + ox, y, tz + oz, Material.POLISHED_BLACKSTONE_BRICKS);
-                    }
-                    set(w, tx + ox, fy + 20, tz + oz, Material.SMOOTH_QUARTZ);
-                }
-            }
-            for (int y = fy + 4; y <= fy + 19; y++) set(w, tx, y, tz, Material.QUARTZ_PILLAR);
-            set(w, tx, fy + 21, tz, Material.SEA_LANTERN);
-            for (int y = fy + 22; y <= fy + 24; y++) set(w, tx, y, tz, Material.END_ROD);
+            tower(w, cx + px(35, deg), cz + pz(35, deg), fy, 20);
+            tower(w, cx + px(57, deg), cz + pz(57, deg), fy, 29);
         }
 
         // ---- lamp posts along the eight spokes
-        double[] lampRadii = {12, 16, 20, 27};
+        double[] lampRadii = {12, 16, 20, 27, 39, 43, 48, 53};
         for (int a : SPOKES) {
             for (double r : lampRadii) {
                 for (int side = -1; side <= 1; side += 2) {
@@ -286,44 +416,45 @@ public final class LobbyManager implements Listener, CommandExecutor {
             }
         }
 
-        // ---- four fountains
+        // ---- fountains: four near the centre, four big ones in the meadow
         for (int k = 0; k < 4; k++) {
             double deg = 22.5 + 90 * k;
-            int fx = cx + px(17, deg), fz = cz + pz(17, deg);
-            for (int ox = -2; ox <= 2; ox++) {
-                for (int oz = -2; oz <= 2; oz++) {
-                    set(w, fx + ox, fy, fz + oz, Material.SMOOTH_QUARTZ);
-                    boolean edge = Math.max(Math.abs(ox), Math.abs(oz)) == 2;
-                    set(w, fx + ox, fy + 1, fz + oz, edge ? Material.CHISELED_QUARTZ_BLOCK : Material.WATER);
-                }
-            }
-            set(w, fx, fy, fz, Material.SEA_LANTERN);
+            fountain(w, cx + px(17, deg), cz + pz(17, deg), fy, 2);
+            double big = 67.5 + 90 * k;
+            fountain(w, cx + px(45, big), cz + pz(45, big), fy, 3);
         }
 
-        // ---- four gates at the ends of the main paths
+        // ---- gates: inner ones over the bridges, big ones at the outer wall
         for (int a : new int[]{0, 90, 180, 270}) {
-            for (int side = -1; side <= 1; side += 2) {
-                int x = cx + sx(36, a, side * 3.0), z = cz + sz(36, a, side * 3.0);
-                for (int y = fy + 1; y <= fy + 9; y++) set(w, x, y, z, Material.QUARTZ_PILLAR);
-            }
-            for (int off = -3; off <= 3; off++) {
-                int x = cx + sx(36, a, off), z = cz + sz(36, a, off);
-                Material beam = Math.abs(off) == 3 ? Material.GOLD_BLOCK
-                        : off == 0 ? Material.SEA_LANTERN : Material.SMOOTH_QUARTZ;
-                set(w, x, fy + 10, z, beam);
-            }
+            gate(w, cx, cz, fy, a, 36, 3, 9);
+            gate(w, cx, cz, fy, a, 60, 4, 12);
+            set(w, cx + px(60, a), fy + 14, cz + pz(60, a), Material.END_ROD);
         }
 
         // ---- launch pads on the eight spokes
         for (int a : SPOKES) set(w, cx + px(14, a), fy, cz + pz(14, a), Material.SLIME_BLOCK);
 
-        // ---- pedestals for the four NPC stations
-        for (int a : new int[]{0, 90, 180, 270}) {
+        // ---- pedestals for the eight NPC stations
+        for (int a : SPOKES) {
             int nx = cx + px(8, a), nz = cz + pz(8, a);
             for (int ox = -1; ox <= 1; ox++) {
                 for (int oz = -1; oz <= 1; oz++) set(w, nx + ox, fy, nz + oz, Material.SMOOTH_QUARTZ);
             }
             set(w, nx, fy, nz, Material.GOLD_BLOCK);
+        }
+
+        // ---- four leaderboard podiums in the meadow
+        for (int k = 0; k < 4; k++) {
+            double deg = 22.5 + 90 * k;
+            int bx = cx + px(46, deg), bz = cz + pz(46, deg);
+            for (int ox = -2; ox <= 2; ox++) {
+                for (int oz = -2; oz <= 2; oz++) {
+                    set(w, bx + ox, fy, bz + oz, Material.SMOOTH_QUARTZ);
+                    if (Math.abs(ox) <= 1 && Math.abs(oz) <= 1) set(w, bx + ox, fy + 1, bz + oz, Material.QUARTZ_BRICKS);
+                }
+            }
+            for (int y = fy + 2; y <= fy + 5; y++) set(w, bx, y, bz, Material.QUARTZ_PILLAR);
+            set(w, bx, fy + 6, bz, Material.SEA_LANTERN);
         }
     }
 
@@ -331,15 +462,24 @@ public final class LobbyManager implements Listener, CommandExecutor {
         Location mid = new Location(w, cx + 0.5, fy + 1, cz + 0.5);
 
         // floating title (replace any old one)
-        for (Entity e : w.getNearbyEntities(mid, R + 2, 45, R + 2)) {
+        for (Entity e : w.getNearbyEntities(mid, R + 2, 60, R + 2)) {
             if (e instanceof TextDisplay && e.getPersistentDataContainer().has(holoKey, PersistentDataType.BYTE)) e.remove();
         }
-        spawnHolo(mid.clone().add(0, 16, 0));
+        spawnHolo(mid.clone().add(0, 19, 0));
+
+        // leaderboard boards above the podiums (replace any old ones)
+        boards.removeBoardsNear(mid, R + 2);
+        LeaderboardManager.Kind[] kinds = LeaderboardManager.Kind.values();
+        for (int k = 0; k < 4; k++) {
+            double deg = 22.5 + 90 * k;
+            boards.spawnBoard(new Location(w, cx + px(46, deg) + 0.5, fy + 11.5, cz + pz(46, deg) + 0.5), kinds[k]);
+        }
 
         center = mid.clone();
         spawn = new Location(w, cx + 0.5, fy + 1, cz + 12.5, 180f, 0f); // south side, facing the spire
         data.set("center", center);
         data.set("spawn", spawn);
+        data.set("version", VERSION);
         save();
         w.setSpawnLocation(spawn);
         w.setGameRule(GameRule.SPAWN_RADIUS, 0);
@@ -348,24 +488,31 @@ public final class LobbyManager implements Listener, CommandExecutor {
     }
 
     private void placeNpcs(World w, int cx, int cz, int fy) {
-        String[] ids = {"shop", "guide", "rtp", "daily"};
-        int[] angles = {0, 90, 180, 270};
-        String[] names = {"&6&lShopkeeper", "&b&lGuide", "&a&lExplorer", "&e&lBanker"};
-        String[] descs = {"&7Click to open the shop", "&7Click for tips", "&7Click for a random teleport", "&7Click for your daily reward"};
-        String[] commands = {"shop", "", "rtp", "daily"};
-        String[] defaultSkins = {"jeb_", "Notch", "Dinnerbone", "Grumm"};
+        // one NPC per spoke angle: 0, 45, 90 ... 315
+        String[] ids = {"shop", "ranks", "guide", "top", "rtp", "stats", "daily", "homes"};
+        String[] names = {"&6&lShopkeeper", "&d&lRank Master", "&b&lGuide", "&e&lChampion",
+                "&a&lExplorer", "&3&lScribe", "&6&lBanker", "&2&lHome Keeper"};
+        String[] descs = {"&7Click to open the shop", "&7Click to see ranks and perks", "&7Click for tips",
+                "&7Click for the leaderboards", "&7Click for a random teleport", "&7Click for your stats",
+                "&7Click for your daily reward", "&7Click to list your homes"};
+        String[] commands = {"shop", "ranks", "", "top", "rtp", "stats", "daily", "homes"};
+        String[] defaultSkins = {"jeb_", "", "Notch", "", "Dinnerbone", "", "Grumm", ""};
         List<List<String>> lines = List.of(
                 List.of("Welcome, %player%! Spend your coins on supplies."),
+                List.of("Play to climb the ranks, %player%.", "Every rank unlocks more homes, bonus coins and rewards!"),
                 List.of("Welcome to the server, %player%!",
                         "Step on the slime pads to launch across the city.",
                         "Use /sethome to save your base and /home to return.",
                         "Earn coins from monsters and /daily, then spend them at the shop.",
-                        "Play to rank up! Check your progress with /playtime.",
+                        "Use /tpa <player> to visit friends and /back after dying.",
                         "Use /spawn or /hub any time to come back here."),
+                List.of("These are the best players on the server, %player%!"),
                 List.of("Ready for an adventure, %player%? Off you go!"),
-                List.of("Here's your daily reward, %player%!"));
-        for (int i = 0; i < 4; i++) {
-            int ox = px(8, angles[i]), oz = pz(8, angles[i]);
+                List.of("Let's see how you're doing, %player%."),
+                List.of("Here's your daily reward, %player%!"),
+                List.of("Lost your way, %player%? Let's find your base."));
+        for (int i = 0; i < SPOKES.length; i++) {
+            int ox = px(8, SPOKES[i]), oz = pz(8, SPOKES[i]);
             float yaw = (float) Math.toDegrees(Math.atan2(ox, -oz)); // face the spire
             Location loc = new Location(w, cx + ox + 0.5, fy + 1, cz + oz + 0.5, yaw, 0f);
             String skin = plugin.getConfig().getString("lobby.skins." + ids[i], defaultSkins[i]);
@@ -387,7 +534,7 @@ public final class LobbyManager implements Listener, CommandExecutor {
             t.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
             t.setAlignment(TextDisplay.TextAlignment.CENTER);
             t.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(),
-                    new Vector3f(4f, 4f, 4f), new AxisAngle4f()));
+                    new Vector3f(5f, 5f, 5f), new AxisAngle4f()));
             t.setPersistent(true);
             t.getPersistentDataContainer().set(holoKey, PersistentDataType.BYTE, (byte) 1);
         });
@@ -431,12 +578,15 @@ public final class LobbyManager implements Listener, CommandExecutor {
         for (int k = 0; k < 4; k++) {
             double deg = 22.5 + 90 * k;
             w.spawnParticle(Particle.CLOUD, cx + px(17, deg), base + 1.6, cz + pz(17, deg), 3, 0.3, 0.3, 0.3, 0.02);
+            double big = 67.5 + 90 * k;
+            w.spawnParticle(Particle.CLOUD, cx + px(45, big), base + 1.8, cz + pz(45, big), 4, 0.6, 0.4, 0.6, 0.02);
         }
         // sparkle on tower tops
         if (tickCount % 3 == 0) {
             for (int k = 0; k < 8; k++) {
                 double deg = 22.5 + 45 * k;
                 w.spawnParticle(Particle.END_ROD, cx + px(35, deg), base + 24, cz + pz(35, deg), 1, 0.2, 0.3, 0.2, 0.01);
+                w.spawnParticle(Particle.END_ROD, cx + px(57, deg), base + 33, cz + pz(57, deg), 1, 0.2, 0.3, 0.2, 0.01);
             }
         }
     }
@@ -463,7 +613,7 @@ public final class LobbyManager implements Listener, CommandExecutor {
 
     private boolean inLobby(Location l) {
         if (center == null || l.getWorld() == null || !l.getWorld().equals(center.getWorld())) return false;
-        double r = plugin.getConfig().getDouble("lobby.protect-radius", 56);
+        double r = plugin.getConfig().getDouble("lobby.protect-radius", 90);
         double dx = l.getX() - center.getX(), dz = l.getZ() - center.getZ();
         return dx * dx + dz * dz <= r * r;
     }
@@ -563,8 +713,8 @@ public final class LobbyManager implements Listener, CommandExecutor {
         }
         if (a.length >= 1 && a[0].equalsIgnoreCase("build")) {
             Location l = p.getLocation();
-            l.setY(l.getBlockY() - 1); // the block you stand on becomes the plaza floor
-            Msg.send(p, "&eBuilding the spawn city around you (replaces an 81x81 area, takes a few seconds)...");
+            l.setY(l.getBlockY() - 1); // the block you stand on becomes the city floor
+            Msg.send(p, "&eBuilding the spawn city around you (replaces a 129x129 area)...");
             build(l, p);
             return true;
         }

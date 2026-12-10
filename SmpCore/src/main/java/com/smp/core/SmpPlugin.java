@@ -7,10 +7,12 @@ public final class SmpPlugin extends JavaPlugin {
     private RankManager ranks;
     private NpcManager npcs;
     private HomeManager homes;
-    private LobbyManager lobby;
-    private HudManager hud;
     private EventManager events;
     private EconomyManager economy;
+    private LeaderboardManager boards;
+    private LobbyManager lobby;
+    private TeleportManager teleports;
+    private HudManager hud;
     private ShopManager shop;
     private RtpManager rtp;
 
@@ -20,10 +22,13 @@ public final class SmpPlugin extends JavaPlugin {
         getDataFolder().mkdirs();
         ranks = new RankManager(this);
         npcs = new NpcManager(this);
-        homes = new HomeManager(this);
-        lobby = new LobbyManager(this, npcs);
         events = new EventManager(this);
-        economy = new EconomyManager(this, events);
+        economy = new EconomyManager(this, events, ranks);
+        ranks.setEconomy(economy);
+        homes = new HomeManager(this, ranks);
+        boards = new LeaderboardManager(this, economy, ranks);
+        lobby = new LobbyManager(this, npcs, boards);
+        teleports = new TeleportManager(this);
         hud = new HudManager(this, ranks, economy, events);
         shop = new ShopManager(this, economy);
         rtp = new RtpManager(this);

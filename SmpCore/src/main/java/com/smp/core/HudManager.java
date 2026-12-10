@@ -23,8 +23,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Sidebar scoreboard, a tab list sorted by rank (highest first), rank prefixes above
- * players' heads, and a tab header/footer with ping and TPS.
+ * The look of the server: a clean sidebar, a tab list sorted by rank with a styled header and
+ * footer, rank prefixes and health hearts under player names.
  */
 final class HudManager implements Listener {
 
@@ -96,12 +96,19 @@ final class HudManager implements Listener {
     }
 
     private void update(Player p) {
+        UUID id = p.getUniqueId();
         Component title = AMP.deserialize(plugin.getConfig().getString("server-name", "My SMP"));
-        Scoreboard sb = boards.computeIfAbsent(p.getUniqueId(), k -> Bukkit.getScoreboardManager().getNewScoreboard());
+        Scoreboard sb = boards.computeIfAbsent(id, k -> Bukkit.getScoreboardManager().getNewScoreboard());
 
-        // ---- ranks in tab + above heads
+        // ---- rank sorting in tab + prefix above heads
         syncTeams(sb);
-        ranks.apply(p); // tab name with rank, icon and ping
+        ranks.apply(p);
+
+        // ---- hearts under the name
+        if (sb.getObjective("hp") == null) {
+            Objective hp = sb.registerNewObjective("hp", Criteria.HEALTH, Component.text("❤", NamedTextColor.RED));
+            hp.setDisplaySlot(DisplaySlot.BELOW_NAME);
+        }
 
         // ---- sidebar
         Objective obj = sb.getObjective("hud");
@@ -110,27 +117,28 @@ final class HudManager implements Listener {
             obj.setDisplaySlot(DisplaySlot.SIDEBAR);
         }
         for (String entry : new ArrayList<>(sb.getEntries())) {
-            if (sb.getEntryTeam(entry) == null) sb.resetScores(entry); // keep team members, reset sidebar lines
+            if (sb.getEntryTeam(entry) == null) sb.resetScores(entry);
         }
 
-        RankManager.Rank r = ranks.rankFor(p.getUniqueId());
-        String rank = SEC.serialize(Component.text(r.label(), r.color()));
+        RankManager.Rank r = ranks.rankFor(id);
         int online = Bukkit.getOnlinePlayers().size();
+        String ip = plugin.getConfig().getString("server-ip", "");
 
         List<String> lines = new ArrayList<>();
+        lines.add(leg("&8&m" + " ".repeat(24)));
+        lines.add(leg("&8» &7Rank&8: ") + SEC.serialize(Component.text(r.label(), r.color())));
+        lines.add(leg("&8» &7Coins&8: &6" + String.format("%,d", eco.balance(id))));
+        lines.add(leg("&8» &7Time&8: &f" + RankManager.fmt(ranks.minutes(id))));
+        lines.add(leg("&8» &7Kills&8: &c" + eco.stat(id, "mobkills") + " &8/ &4" + eco.stat(id, "pvpkills")));
         lines.add(" ");
-        lines.add(leg("&7Rank: ") + rank);
-        lines.add(leg("&7Coins: &6" + eco.balance(p.getUniqueId())));
-        lines.add(leg("&7Playtime: &f") + RankManager.fmt(ranks.minutes(p.getUniqueId())));
-        lines.add("  ");
-        lines.add(leg("&7Online: &a" + online));
+        lines.add(leg("&8» &7Online&8: &a" + online));
         String ev = events.activeLabel();
-        if (ev != null) {
-            lines.add("   ");
-            lines.add(leg("&7Event: " + ev));
-        }
-        lines.add("    ");
-        lines.add(leg("&8/spawn  /shop  /daily"));
+        if (ev != null) lines.add(leg("&8» &7Event&8: " + ev));
+        lines.add("  ");
+        lines.add(leg("&8&m" + " ".repeat(25)));
+        lines.add(ip.isEmpty()
+                ? leg("&7Welcome to " + plugin.getConfig().getString("server-name", "the server"))
+                : leg("&e" + ip));
 
         int score = lines.size();
         for (String line : lines) obj.getScore(line).setScore(score--);
@@ -138,17 +146,23 @@ final class HudManager implements Listener {
 
         // ---- tab header + footer
         double tps = Math.min(20.0, Bukkit.getTPS()[0]);
-        Component header = title
+        int ping = p.getPing();
+        Component header = Component.newline()
+                .append(AMP.deserialize("&6&l✦ ")).append(title).append(AMP.deserialize(" &6&l✦"))
                 .append(Component.newline())
-                .append(Component.text("Survival SMP", NamedTextColor.GRAY))
+                .append(AMP.deserialize("&7Survival &8• &7Economy &8• &7Events"))
                 .append(Component.newline());
         Component footer = Component.newline()
-                .append(Component.text("Online ", NamedTextColor.GRAY))
-                .append(Component.text(String.valueOf(online), NamedTextColor.GREEN))
-                .append(Component.text("   Ping ", NamedTextColor.GRAY))
-                .append(Component.text(p.getPing() + "ms", NamedTextColor.YELLOW))
-                .append(Component.text("   TPS ", NamedTextColor.GRAY))
-                .append(Component.text(String.format("%.1f", tps), tps >= 18 ? NamedTextColor.GREEN : NamedTextColor.RED));
+                .append(AMP.deserialize("&7Online &a" + online + " &8| &7Ping "))
+                .append(Component.text(ping + "ms", ping < 80 ? NamedTextColor.GREEN : ping < 160 ? NamedTextColor.YELLOW : NamedTextColor.RED))
+                .append(AMP.deserialize(" &8| &7TPS "))
+                .append(Component.text(String.format("%.1f", tps), tps >= 18 ? NamedTextColor.GREEN : NamedTextColor.RED))
+                .append(Component.newline())
+                .append(AMP.deserialize("&e/ranks &8• &e/top &8• &e/shop &8• &e/daily"));
+        if (!ip.isEmpty()) {
+            footer = footer.append(Component.newline()).append(AMP.deserialize("&6" + ip));
+        }
+        footer = footer.append(Component.newline());
         p.sendPlayerListHeaderAndFooter(header, footer);
     }
 }

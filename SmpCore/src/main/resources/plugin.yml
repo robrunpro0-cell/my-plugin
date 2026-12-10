@@ -1,5 +1,5 @@
 name: SmpCore
-version: 1.1.0
+version: 1.2.0
 main: com.smp.core.SmpPlugin
 api-version: '1.21.11'
 description: Survival SMP core - ranks, talking NPCs, homes, welcome.
@@ -50,6 +50,26 @@ commands:
     description: Start a server event
     usage: /event <xp|coins|bloodmoon>
     permission: smp.admin
+  ranks:
+    description: Show the rank ladder, your progress and perks
+  top:
+    description: Leaderboards
+    aliases: [leaderboard, lb, baltop]
+    usage: /top <coins|playtime|kills|pvp>
+  stats:
+    description: Show your stats
+    aliases: [stat]
+  tpa:
+    description: Ask to teleport to a player
+    usage: /tpa <player>
+  tpaccept:
+    description: Accept a teleport request
+    aliases: [tpyes]
+  tpdeny:
+    description: Deny a teleport request
+    aliases: [tpno]
+  back:
+    description: Return to your last location or death point
 permissions:
   smp.admin:
     description: Admin commands
